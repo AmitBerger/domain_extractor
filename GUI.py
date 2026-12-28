@@ -306,11 +306,18 @@ class DomainExtractorApp(ctk.CTk):
         self.update_idletasks()
 
     def _run_domain_extractor_subprocess(self, input_file, output_file):
-        vt_key = self.vt_api_key_entry.get().strip()
-        cmd = ["python", "domain_extractor.py", input_file, output_file]
+        # Key typed in the GUI wins; otherwise fall back to the
+        # VIRUSTOTAL_API_KEY environment variable. The key is passed to the
+        # subprocess via its environment, not argv, so it does not show up
+        # in the process list.
+        vt_key = self.vt_api_key_entry.get().strip() or os.environ.get(
+            "VIRUSTOTAL_API_KEY", ""
+        ).strip()
+        env = dict(os.environ)
         if vt_key:
-            cmd.append(vt_key)
-        subprocess.run(cmd, check=True)
+            env["VIRUSTOTAL_API_KEY"] = vt_key
+        cmd = ["python", "domain_extractor.py", input_file, output_file]
+        subprocess.run(cmd, check=True, env=env)
 
 
 # === Run application ===

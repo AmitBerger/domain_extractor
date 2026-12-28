@@ -45,14 +45,24 @@ Domain Extractor is a command-line, GUI, and web utility that scans text files f
 ### Command-Line
 
 ```bash
-python domain_extractor.py input.txt output.txt [virustotal_api_key]
-# optional: include your VirusTotal API key to flag malicious domains
+python domain_extractor.py input.txt output.txt
+```
+
+**VirusTotal API key (optional):** set the `VIRUSTOTAL_API_KEY` environment
+variable (see `.env.example`). Without a key, VirusTotal checks are skipped
+and extraction still works. Passing the key as a third command-line argument
+still works for backwards compatibility, but the environment variable is
+preferred so the key does not appear in shell history or the process list.
+
+```bash
+export VIRUSTOTAL_API_KEY=YOUR_API_KEY   # optional
+python domain_extractor.py input.txt output.txt
 ```
 
 #### Example
 
 ```bash
-$ python domain_extractor.py webpages.txt domains.txt YOUR_VT_API_KEY
+$ python domain_extractor.py webpages.txt domains.txt
 Found 115 potential domains. Checking...
 Checking google.com... RESOLVES TO 142.250.72.142
 Checking example.org... VALID FORMAT (NO IP)
@@ -193,6 +203,23 @@ $ python domain_extractor.py server_logs.txt domains.txt
 - Domains embedded in complex contexts (HTML, code, etc.)
 - Domains with maximum length labels
 - Mixed case domains
+
+---
+
+## 🧪 Tests
+
+Unit tests for the extraction engine (subdomains, IDN/punycode normalization,
+punctuation, duplicates, URL/HTML extraction, VirusTotal key resolution)
+live in `tests/` and need no network access:
+
+```bash
+python -m unittest discover -s tests -v
+# or, if pytest is installed:
+python -m pytest tests/ -q
+```
+
+The same tests run in GitHub Actions on every push and pull request
+(`.github/workflows/tests.yml`, Python 3.11/3.12).
 
 ---
 
