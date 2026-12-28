@@ -8,13 +8,46 @@ the IP address is included in the output.
 Usage:
     python domain_extractor.py input.txt output.txt
 
+The optional VirusTotal API key is read from the VIRUSTOTAL_API_KEY
+environment variable (see .env.example). Passing it as a third command-line
+argument still works for backwards compatibility, but the environment
+variable is preferred so the key does not appear in shell history or the
+process list. Without a key, VirusTotal checks are skipped.
+
 """
 
+import os
 import re
 import socket
 import sys
-from typing import List, Tuple, Optional
+from typing import List, Optional
 import requests  # Add VirusTotal API support
+
+
+def normalize_domain(domain: str) -> Optional[str]:
+    """
+    Normalize a domain to lowercase ASCII (punycode for IDN).
+
+    Returns None if the domain cannot be IDNA-encoded.
+    """
+    # A trailing dot (FQDN form) is fine; a leading dot is not.
+    domain = domain.strip().rstrip(".").lower()
+    if not domain:
+        return None
+    try:
+        return domain.encode("idna").decode("ascii")
+    except (UnicodeError, ValueError):
+        return None
+
+
+def get_vt_api_key(cli_arg: Optional[str] = None) -> Optional[str]:
+    """
+    Resolve the VirusTotal API key: explicit argument first (legacy CLI
+    usage), otherwise the VIRUSTOTAL_API_KEY environment variable.
+    Returns None when no key is configured, so VT checks are skipped.
+    """
+    key = (cli_arg or os.environ.get("VIRUSTOTAL_API_KEY") or "").strip()
+    return key or None
 
 
 def extract_domains(text: str) -> List[str]:
@@ -27,20 +60,23 @@ def extract_domains(text: str) -> List[str]:
     Returns:
         List of potential domain names found in the text
     """
-    # Find anything that looks like a domain
-    domain_pattern = r"[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]+"
+    # Find anything that looks like a domain, including unicode IDN labels
+    # (e.g. m\u00fcnchen.de), which are normalized to punycode below.
+    domain_pattern = (
+        r"[^\W_](?:[^\W_.-]|-(?=[^\W_]|-))*"
+        r"(?:\.[^\W_](?:[^\W_.-]|-(?=[^\W_]|-))*)+"
+    )
     candidates = re.findall(domain_pattern, text)
 
-    # Basic cleaning
     cleaned = []
-    seen = set()  # Track duplicates
+    seen = set()  # Track duplicates (after normalization)
 
-    for domain in candidates:
-        # Remove surrounding punctuation and convert to lowercase
-        domain = domain.lower().strip(".-\"'()[]{},:;<>?!#$%^&*_=+`~")
-
-        # Skip duplicates
-        if domain in seen:
+    for candidate in candidates:
+        # Remove surrounding punctuation, lowercase, IDN -> punycode
+        domain = normalize_domain(
+            candidate.strip(".-\"'()[]{},:;<>?!#$%^&*_=+`~")
+        )
+        if domain is None or domain in seen:
             continue
 
         # Check domain format
@@ -61,6 +97,12 @@ def is_valid_domain_format(domain: str) -> bool:
     Returns:
         True if the domain format is valid, False otherwise
     """
+    # Accept unicode IDN input by validating its punycode form
+    normalized = normalize_domain(domain)
+    if normalized is None:
+        return False
+    domain = normalized
+
     # Must have at least one dot and valid length
     if "." not in domain or len(domain) > 253:
         return False
@@ -79,9 +121,11 @@ def is_valid_domain_format(domain: str) -> bool:
         if not re.match(r"^[a-z0-9-]+$", label):
             return False
 
-    # Validate TLD format (alphabetic or IDN)
+    # Validate TLD format (alphabetic or IDN, at least two characters;
+    # this also rejects partial matches such as "example.c" from
+    # "example.c0m")
     tld = labels[-1]
-    return tld.startswith("xn--") or tld.isalpha()
+    return tld.startswith("xn--") or (tld.isalpha() and len(tld) >= 2)
 
 
 def get_domain_ip(domain: str, timeout: float = 1.0) -> Optional[str]:
@@ -274,7 +318,7 @@ def main():
 
     input_file = sys.argv[1]
     output_file = sys.argv[2]
-    vt_api_key = sys.argv[3] if len(sys.argv) == 4 else None
+    vt_api_key = get_vt_api_key(sys.argv[3] if len(sys.argv) == 4 else None)
 
     process_file(input_file, output_file, vt_api_key)
 
